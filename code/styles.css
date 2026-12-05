@@ -2117,6 +2117,9 @@ body.workspace-combined .chord-library-panel .panel-note {
     align-content: start;
     gap: 3px;
   }
+  #view-progression .progression-root-inline > span:first-child {
+    line-height: 1.5;
+  }
   #view-progression .progression-root-inline > input,
   #view-progression .progression-root-combo {
     width: 100%;
