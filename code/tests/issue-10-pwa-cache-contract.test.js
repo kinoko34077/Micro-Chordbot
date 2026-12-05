@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import {execFile} from "node:child_process";
-import {cp, mkdtemp, readFile, readdir, rm, writeFile} from "node:fs/promises";
+import {cp, mkdir, mkdtemp, readFile, readdir, rm, writeFile} from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
@@ -111,6 +111,39 @@ test("generator is deterministic and a default-project-only change advances the 
     const ratioChanged = await runGenerator(tempCode);
     assert.notEqual(ratioChanged.version, changed.version);
     assert.deepEqual(ratioChanged.assets, changed.assets);
+  } finally {
+    await rm(tempRoot, {recursive: true, force: true});
+  }
+});
+
+test("committed precache manifest and version equal the generator output for the tracked source tree", async (t) => {
+  // Compare the tracked (HEAD) source tree with itself. The working tree is
+  // deliberately not used: CI regenerates it first, and the Pages workflow
+  // replaces default_project.mcb with the published project before running
+  // this suite, which legitimately yields a different digest.
+  try {
+    await execFileAsync("git", ["-C", codeRoot, "rev-parse", "--is-inside-work-tree"]);
+  } catch {
+    t.skip("not inside a git checkout");
+    return;
+  }
+  const tempRoot = await mkdtemp(path.join(os.tmpdir(), "mcb-pwa-drift-"));
+  const tempCode = path.join(tempRoot, "code");
+  try {
+    await mkdir(tempCode, {recursive: true});
+    await execFileAsync("sh", ["-c", 'git -C "$1" archive --format=tar HEAD . | tar -x -C "$2"', "sh", codeRoot, tempCode]);
+    const committed = {};
+    for (const name of ["pwa-cache-manifest.js", "pwa-version.js"]) {
+      committed[name] = await readFile(path.join(tempCode, name), "utf8");
+    }
+    await runGenerator(tempCode);
+    for (const name of Object.keys(committed)) {
+      assert.equal(
+        committed[name],
+        await readFile(path.join(tempCode, name), "utf8"),
+        `${name} is stale: run node code/tools/generate-pwa-cache.mjs --site code and commit the result`,
+      );
+    }
   } finally {
     await rm(tempRoot, {recursive: true, force: true});
   }
