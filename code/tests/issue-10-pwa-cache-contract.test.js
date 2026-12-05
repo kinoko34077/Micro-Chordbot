@@ -116,17 +116,28 @@ test("generator is deterministic and a default-project-only change advances the 
   }
 });
 
-test("committed precache manifest and version equal the generator output for the current tree", async () => {
+test("committed precache manifest and version equal the generator output for the current tree", async (t) => {
+  // CI may regenerate the working tree before this suite runs, so compare the
+  // generator output with the tracked (HEAD) files, not with the working tree.
+  const git = (...args) => execFileAsync("git", ["-C", codeRoot, ...args], {maxBuffer: 4 * 1024 * 1024});
+  let tracked;
+  try {
+    tracked = Object.fromEntries(await Promise.all(["pwa-cache-manifest.js", "pwa-version.js"].map(
+      async (name) => [name, (await git("show", `HEAD:./${name}`)).stdout])));
+  } catch {
+    t.skip("not inside a git checkout with committed PWA files");
+    return;
+  }
   const tempRoot = await mkdtemp(path.join(os.tmpdir(), "mcb-pwa-drift-"));
   const tempCode = path.join(tempRoot, "code");
   try {
     await cp(codeRoot, tempCode, {recursive: true});
     await runGenerator(tempCode);
-    for (const name of ["pwa-cache-manifest.js", "pwa-version.js"]) {
+    for (const name of Object.keys(tracked)) {
       assert.equal(
-        await readFile(path.join(codeRoot, name), "utf8"),
+        tracked[name],
         await readFile(path.join(tempCode, name), "utf8"),
-        `${name} is stale: run node code/tools/generate-pwa-cache.mjs --site code`,
+        `${name} is stale: run node code/tools/generate-pwa-cache.mjs --site code and commit the result`,
       );
     }
   } finally {
