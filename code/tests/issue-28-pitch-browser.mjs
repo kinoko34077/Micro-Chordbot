@@ -45,6 +45,10 @@ try {
   await presets.first().waitFor({state:"visible",timeout:5000});
   const initialPresetCount = await presets.count();
   assert.ok(initialPresetCount > 0,"pitch library seed data not rendered");
+  // On phones, the chord composer is intentionally not rendered until its
+  // view is opened. Exercise that real entry before inspecting its options.
+  await page.locator('button[data-view="progression"]').click();
+  await page.locator('select[data-composer-field="rootPreset"]').waitFor({state:"attached",timeout:5000});
   const rootSorts = await page.evaluate(() => ({
     ...window.__mcRootSorts,
     recall: window.__mcRootSorts.recall,
@@ -60,6 +64,7 @@ try {
   assert.ok(rootSorts.selected, "root preset fallback must remain selected");
   assert.equal(rootSorts.composerSelected, rootSorts.selected);
   console.log("ROOT_PRESET_SORT_COUNTS", JSON.stringify({composer:rootSorts.composer, recall:rootSorts.recall, fallback:rootSorts.fallback}));
+  await page.locator('button[data-view="pitch"]').click();
   const initialPitchPresetIds = await presets.evaluateAll(rows => rows.map(row => row.getAttribute("data-pitch-preset-id")).sort());
   const pitchLibraryLayout = await page.evaluate(() => {
     const panel = document.querySelector(".active-notes-panel");
