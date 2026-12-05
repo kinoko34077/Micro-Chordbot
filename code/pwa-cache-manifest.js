@@ -1,5 +1,5 @@
 self.__MU_CHORDBOT_PWA_CACHE__ = Object.freeze({
-  version: "sha256-6c9bdc9f712e1526",
+  version: "sha256-147a190ba5f3b43c",
   assets: Object.freeze([
   "./",
   "./default_project.mcb",

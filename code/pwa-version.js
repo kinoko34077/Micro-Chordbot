@@ -1,1 +1,1 @@
-window.__MU_CHORDBOT_PWA_VERSION__ = "sha256-6c9bdc9f712e1526";
+window.__MU_CHORDBOT_PWA_VERSION__ = "sha256-147a190ba5f3b43c";
