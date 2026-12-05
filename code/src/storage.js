@@ -6,13 +6,21 @@ const DEFAULT_PROJECT_SOURCE_ID = "project-7";
 const DB_TIMEOUT_MS = 900;
 let lastSavedSnapshot = "";
 
-function withTimeout(promise, ms, label) {
+function withTimeout(promise, ms, label, onLateResolve) {
+  let timer;
+  let timedOut = false;
   return Promise.race([
-    promise,
+    promise.then((value) => {
+      if (timedOut) onLateResolve?.(value);
+      return value;
+    }),
     new Promise((_, reject) => {
-      setTimeout(() => reject(new Error(`${label} timed out`)), ms);
+      timer = setTimeout(() => {
+        timedOut = true;
+        reject(new Error(`${label} timed out`));
+      }, ms);
     })
-  ]);
+  ]).finally(() => clearTimeout(timer));
 }
 
 function openDb() {
@@ -124,7 +132,7 @@ async function loadDefaultProject() {
 async function readStoredProject() {
   let db = null;
   try {
-    db = await withTimeout(openDb(), DB_TIMEOUT_MS, "Project DB open");
+    db = await withTimeout(openDb(), DB_TIMEOUT_MS, "Project DB open", (lateDb) => lateDb.close());
     const value = await withTimeout(new Promise((resolve, reject) => {
       const tx = db.transaction(STORE_NAME, "readonly");
       const req = tx.objectStore(STORE_NAME).get(KEY);
