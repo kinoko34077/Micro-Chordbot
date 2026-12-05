@@ -8,6 +8,20 @@ try {
   page.on("pageerror", e=>errors.push(String(e)));
   await page.addInitScript(() => {
     window.__mcFrequencyTargets = [];
+    window.__mcRootSorts = { composer: 0, recall: 0, fallback: 0 };
+    const sort = Array.prototype.sort;
+    Array.prototype.sort = function(...args) {
+      const first = this[0];
+      if (first && typeof first === "object" && "microStep" in first && "shortName" in first) {
+        const stack = new Error().stack || "";
+        if (stack.includes("sortedPitchPresets")) {
+          if (stack.includes("populateComposerRootPresetSelect")) window.__mcRootSorts.composer++;
+          if (stack.includes("populateRecallRootPresetOptions")) window.__mcRootSorts.recall++;
+          if (stack.includes("defaultRootPreset")) window.__mcRootSorts.fallback++;
+        }
+      }
+      return sort.apply(this, args);
+    };
     const AudioContextClass = window.AudioContext || window.webkitAudioContext;
     const createOscillator = AudioContextClass.prototype.createOscillator;
     AudioContextClass.prototype.createOscillator = function(...args) {
@@ -31,6 +45,21 @@ try {
   await presets.first().waitFor({state:"visible",timeout:5000});
   const initialPresetCount = await presets.count();
   assert.ok(initialPresetCount > 0,"pitch library seed data not rendered");
+  const rootSorts = await page.evaluate(() => ({
+    ...window.__mcRootSorts,
+    recall: window.__mcRootSorts.recall,
+    recallOptions: Array.from(document.querySelector("#recallRootPresetSelect").options, o => o.value),
+    composerOptions: Array.from(document.querySelector('select[data-composer-field="rootPreset"]').options, o => o.value),
+    selected: document.querySelector("#recallRootPresetSelect").value,
+    composerSelected: document.querySelector('select[data-composer-field="rootPreset"]').value
+  }));
+  assert.ok(rootSorts.composer > 0 && rootSorts.recall > 0, "sort instrumentation must observe both actual root selectors");
+  assert.equal(rootSorts.fallback, 0, "existing ordered options must not trigger fallback re-sorting at startup");
+  assert.deepEqual(rootSorts.composerOptions, rootSorts.recallOptions, "root choices must keep the same order");
+  assert.equal(rootSorts.recallOptions.length, initialPresetCount + 1);
+  assert.ok(rootSorts.selected, "root preset fallback must remain selected");
+  assert.equal(rootSorts.composerSelected, rootSorts.selected);
+  console.log("ROOT_PRESET_SORT_COUNTS", JSON.stringify({composer:rootSorts.composer, recall:rootSorts.recall, fallback:rootSorts.fallback}));
   const initialPitchPresetIds = await presets.evaluateAll(rows => rows.map(row => row.getAttribute("data-pitch-preset-id")).sort());
   const pitchLibraryLayout = await page.evaluate(() => {
     const panel = document.querySelector(".active-notes-panel");

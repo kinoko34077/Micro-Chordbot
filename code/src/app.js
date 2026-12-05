@@ -1031,12 +1031,12 @@ function chordPresetDisplayId(chord) {
   return short || chord.name || rawId;
 }
 
-function defaultRootPreset() {
-  return sortedPitchPresets().find(isRootLikePreset) || sortedPitchPresets()[0] || null;
+function defaultRootPreset(sorted = sortedPitchPresets()) {
+  return sorted.find(isRootLikePreset) || sorted[0] || null;
 }
 
-function defaultRootPresetId() {
-  return defaultRootPreset()?.id || "";
+function defaultRootPresetId(sorted) {
+  return defaultRootPreset(sorted)?.id || "";
 }
 
 function sortedPitchPresets() {
@@ -3316,17 +3316,17 @@ function populateComposerRootPresetSelect(select, selectedId = "") {
   empty.textContent = "未選択";
   select.appendChild(empty);
 
-  sortedPitchPresets().forEach((preset) => {
+  const sorted = sortedPitchPresets();
+  sorted.forEach((preset) => {
     const option = document.createElement("option");
     option.value = preset.id;
     option.textContent = formatPresetDisplayName(preset);
     select.appendChild(option);
   });
 
-  const fallbackId = defaultRootPresetId();
-  select.value = state.pitchPresets.some((preset) => preset.id === selectedId)
+  select.value = sorted.some((preset) => preset.id === selectedId)
     ? selectedId
-    : fallbackId;
+    : defaultRootPresetId(sorted);
 }
 
 function renderPresetTableEmpty(container, message) {
@@ -5229,9 +5229,9 @@ function syncFormFromState() {
   els.roundingModeSelect.value = state.settings.roundingMode;
   populateChordBaseRootOptions();
   populateRecallChordOptions();
-  populateRecallRootPresetOptions();
+  const sortedRootPresets = populateRecallRootPresetOptions();
   if (!els.recallRootTextInput.value.trim() && !els.recallRootPresetSelect.value) {
-    els.recallRootPresetSelect.value = defaultRootPresetId();
+    els.recallRootPresetSelect.value = defaultRootPresetId(sortedRootPresets);
   }
   if (!state.progressionEditor.chordId && state.chordPresets[0]) {
     state.progressionEditor.chordId = state.chordPresets[0].id;
@@ -5452,15 +5452,16 @@ function populateRecallRootPresetOptions() {
   empty.value = "";
   empty.textContent = "未選択";
   select.appendChild(empty);
-  sortedPitchPresets().forEach((preset) => {
+  const sorted = sortedPitchPresets();
+  sorted.forEach((preset) => {
     const option = document.createElement("option");
     option.value = preset.id;
     option.textContent = `${formatPresetDisplayName(preset)} / ${formatDecimal(preset.cent)}¢`;
     select.appendChild(option);
   });
-  select.disabled = state.pitchPresets.length === 0;
-  const fallbackId = defaultRootPresetId();
-  select.value = state.pitchPresets.some((preset) => preset.id === previous) ? previous : fallbackId;
+  select.disabled = sorted.length === 0;
+  select.value = sorted.some((preset) => preset.id === previous) ? previous : defaultRootPresetId(sorted);
+  return sorted;
 }
 
 
@@ -5548,7 +5549,7 @@ function saveChordFromActiveNotes() {
   const chordId = generatedId;
   const userLabels = parseCsvList(els.chordLabelsInput.value);
   const rootAbsolute = (root.octave * OCTAVE_MICROSTEP) + root.microStepInOctave;
-  const orderedNotes = [...state.activeNotes.slice().sort((a, b) => (absoluteMicroStep(a) - rootAbsolute) - (absoluteMicroStep(b) - rootAbsolute))];
+  const orderedNotes = state.activeNotes.slice().sort((a, b) => (absoluteMicroStep(a) - rootAbsolute) - (absoluteMicroStep(b) - rootAbsolute));
   const tones = orderedNotes.map((note, index) => {
     const relative = normalizePitch(0, absoluteMicroStep(note) - rootAbsolute);
     const preset = findPitchPresetByMicroStep(relative.microStepInOctave);
