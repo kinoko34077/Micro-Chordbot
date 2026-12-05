@@ -67,6 +67,9 @@ test("generated precache manifest covers the complete static runtime module grap
     "./styles.css",
     "./manifest.webmanifest",
     "./default_project.mcb",
+    "./icons/apple-touch-icon.png",
+    "./icons/icon-192.png",
+    "./icons/icon-512.png",
     "./ratio-mode/",
     "./ratio-mode/index.html",
     "./ratio-mode/style.css",
@@ -152,4 +155,25 @@ test("service worker update replaces only versioned caches and never resets Inde
   assert.match(source, /key !== CACHE_NAME/);
   assert.doesNotMatch(source, /indexedDB|deleteDatabase/i);
   assert.match(source, /cache\.match\(event\.request\)/);
+});
+
+
+test("APP-ICON-1 keeps the existing identity and provides raster icon fallbacks", async () => {
+  const html = await readFile(path.join(codeRoot, "index.html"), "utf8");
+  assert.ok(html.includes('<link rel="apple-touch-icon" sizes="180x180" href="./icons/apple-touch-icon.png">'));
+  const manifest = JSON.parse(await readFile(path.join(codeRoot, "manifest.webmanifest"), "utf8"));
+  assert.equal(manifest.id, "./");
+  assert.equal(manifest.start_url, "./");
+  assert.equal(manifest.scope, "./");
+  assert.equal(manifest.display, "standalone");
+  for (const size of [192, 512]) {
+    assert.ok(manifest.icons.some(i => i.src === `./icons/icon-${size}.png` && i.sizes === `${size}x${size}` && i.type === "image/png" && i.purpose === "any"));
+    assert.ok(manifest.icons.some(i => i.src === `./icons/icon-${size}.svg` && i.purpose === "maskable"));
+  }
+  for (const [name, size] of [["apple-touch-icon.png", 180], ["icon-192.png", 192], ["icon-512.png", 512]]) {
+    const bytes = await readFile(path.join(codeRoot, "icons", name));
+    assert.equal(bytes.subarray(0, 8).toString("hex"), "89504e470d0a1a0a");
+    assert.equal(bytes.readUInt32BE(16), size);
+    assert.equal(bytes.readUInt32BE(20), size);
+  }
 });

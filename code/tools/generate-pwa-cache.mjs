@@ -56,6 +56,9 @@ async function main() {
     "./ratio-mode/style.css",
     "./icons/icon-192.svg",
     "./icons/icon-512.svg",
+    "./icons/apple-touch-icon.png",
+    "./icons/icon-192.png",
+    "./icons/icon-512.png",
     ...runtimeModules,
   ]);
 
