@@ -150,3 +150,64 @@ test("retry policy preserves edits once an uncertain read proves the store was e
   assert.equal(getPersistenceRecoveryAction("loaded", true), "conflict");
   assert.equal(getPersistenceRecoveryAction("loaded", false), "apply-loaded");
 });
+
+test("late IndexedDB open is closed and a retry clears its completed read timers", async (t) => {
+  installDefaultFetch();
+  const timers = new Map();
+  let nextTimer = 0;
+  t.mock.method(globalThis, "setTimeout", (callback, ms) => {
+    assert.equal(ms, 900);
+    const id = ++nextTimer;
+    timers.set(id, callback);
+    return id;
+  });
+  t.mock.method(globalThis, "clearTimeout", (id) => timers.delete(id));
+
+  let lateRequest;
+  let lateClosed = 0;
+  let retryClosed = 0;
+  let opens = 0;
+  const writes = [];
+  const retryDb = createDb([{ kind: "value", value: EXISTING_PROJECT }], writes);
+  retryDb.close = () => { retryClosed += 1; };
+  globalThis.indexedDB = {
+    open() {
+      opens += 1;
+      const request = {};
+      if (opens === 1) {
+        lateRequest = request;
+      } else {
+        queueMicrotask(() => {
+          request.result = retryDb;
+          request.onsuccess();
+        });
+      }
+      return request;
+    }
+  };
+
+  const { loadProjectResult } = await freshStorage("late-open");
+  const pending = loadProjectResult();
+  assert.equal(timers.size, 1);
+  const [[timer, expire]] = timers;
+  timers.delete(timer);
+  expire();
+  const first = await pending;
+  assert.equal(first.status, "read_failed");
+  assert.equal(writes.length, 0);
+
+  lateRequest.result = {
+    close() { lateClosed += 1; },
+    transaction() { assert.fail("expired open must not start a transaction"); }
+  };
+  lateRequest.onsuccess();
+  await Promise.resolve();
+  assert.equal(lateClosed, 1);
+
+  const second = await loadProjectResult();
+  assert.equal(second.status, "loaded");
+  assert.equal(second.project.payload.settings.a4Hz, 432);
+  assert.equal(retryClosed, 1);
+  assert.equal(writes.length, 0);
+  assert.equal(timers.size, 0);
+});
