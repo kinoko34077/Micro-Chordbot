@@ -116,6 +116,24 @@ test("generator is deterministic and a default-project-only change advances the 
   }
 });
 
+test("committed precache manifest and version equal the generator output for the current tree", async () => {
+  const tempRoot = await mkdtemp(path.join(os.tmpdir(), "mcb-pwa-drift-"));
+  const tempCode = path.join(tempRoot, "code");
+  try {
+    await cp(codeRoot, tempCode, {recursive: true});
+    await runGenerator(tempCode);
+    for (const name of ["pwa-cache-manifest.js", "pwa-version.js"]) {
+      assert.equal(
+        await readFile(path.join(codeRoot, name), "utf8"),
+        await readFile(path.join(tempCode, name), "utf8"),
+        `${name} is stale: run node code/tools/generate-pwa-cache.mjs --site code`,
+      );
+    }
+  } finally {
+    await rm(tempRoot, {recursive: true, force: true});
+  }
+});
+
 test("clean-profile install set is sufficient for an offline module launch", async () => {
   const manifest = await readManifest(codeRoot);
   const cached = new Map();
