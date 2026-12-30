@@ -1414,7 +1414,18 @@ function startPlayback(sectionId=null,chunkId=null){
   playing=true;updatePlayStatus(true);
   const advance=async()=>{
     if(token!==runId||!playing||!transport)return;
-    const scope=transport,seq=sequenceForScope(project,scope.sectionId,scope.chunkId);
+    const scope=transport;
+    if(scope.deadline!==null){
+      const clock=engine.ctx;
+      if(!clock||clock.state!=="running"){
+        stopPlayback();notice("音声が中断されました。画面に戻って再度再生してください",true);return
+      }
+      // Timers are only wake-up hints. The rendered audio clock determines
+      // whether the current step has actually reached its boundary.
+      const remaining=scope.deadline-clock.currentTime;
+      if(remaining>0){timer=setTimeout(advance,remaining*1000);return}
+    }
+    const seq=sequenceForScope(project,scope.sectionId,scope.chunkId);
     if(!seq.length){stopPlayback();notice("再生対象のセクション／チャンクがなくなりました",true);return}
     let index=nextSequencePosition(seq,scope);
     if(index>=seq.length){
@@ -1429,9 +1440,14 @@ function startPlayback(sectionId=null,chunkId=null){
       const ok=await startVoices(step,token);
       if(!ok||token!==runId)return;
       highlightStep(step);
-      const duration=quarterBeats(step)*60000/project.settings.bpm;
-      scope.deadline=Math.max(performance.now(),scope.deadline??0)+duration;
-      timer=setTimeout(advance,Math.max(0,scope.deadline-performance.now()));
+      const duration=quarterBeats(step)*60/project.settings.bpm;
+      const now=engine.ctx.currentTime;
+      const planned=(scope.deadline??now)+duration;
+      // Preserve the beat grid after ordinary timer lateness. If recovering
+      // the grid would consume most of the next note, re-anchor at its actual
+      // onset rather than compressing or skipping successive short notes.
+      scope.deadline=planned-now>=duration/2?planned:now+duration;
+      timer=setTimeout(advance,Math.max(0,(scope.deadline-now)*1000));
     }catch(error){stopPlayback();notice(error.message||"再生できません",true)}
   };
   void advance();
