@@ -973,4 +973,66 @@ try{
     }
     console.log("RATIO_LOUDNESS_SYNTH "+JSON.stringify({gainByMode,offline}));
   }finally{await loudPage.close()}
+  // #84 AudioClock: real oscillator times under a reproducible event-loop
+  // delay. The timer shim delays only transport boundary callbacks, never
+  // the AudioContext clock or voice generation.
+  async function clockCase(beatUnit, suspend=false){
+    const page=await browser.newPage({viewport:{width:800,height:700}});
+    try{
+      await page.addInitScript(()=>{
+        window.__clockStarts=[];
+        const originalTimeout=window.setTimeout;
+        window.setTimeout=(fn,delay,...args)=>originalTimeout(fn,fn?.name==="advance"?delay+60:delay,...args);
+        const originalOscillator=AudioContext.prototype.createOscillator;
+        AudioContext.prototype.createOscillator=function(...args){
+          const ctx=this,osc=originalOscillator.apply(this,args),start=osc.start.bind(osc);
+          window.__clockContext=ctx;
+          osc.start=(...values)=>{window.__clockStarts.push(ctx.currentTime);return start(...values)};
+          return osc;
+        };
+      });
+      await page.goto("http://127.0.0.1:4173/ratio-mode/");
+      await page.locator(".progression-cell[data-cid]").first().waitFor();
+      await page.evaluate(unit=>{
+        const key="muChordbot.ratioMode.v1",state=JSON.parse(localStorage.getItem(key));
+        state.settings.bpm=300;state.settings.loop=false;
+        state.sections=[{id:"clock",chunkId:"clock",chunkName:"clock",name:"clock",repeat:1,
+          steps:Array.from({length:8},(_,i)=>({id:"clock"+i,expr:"1",pitch:"C4",beats:1,beatUnit:unit}))}];
+        localStorage.setItem(key,JSON.stringify(state));
+        localStorage.removeItem("muChordbot.ratioMode.ui.v1");
+      },beatUnit);
+      await page.reload();
+      await page.locator(".progression-cell[data-cid]").first().waitFor();
+      assert.notEqual(await page.locator("#saveState").innerText(),"保存停止");
+      await page.locator("#play").click();
+      if(suspend){
+        await page.waitForFunction(()=>window.__clockStarts.length===1);
+        await page.evaluate(()=>window.__clockContext.suspend());
+        await page.waitForFunction(()=>!document.querySelector("#play").classList.contains("playing"));
+        assert.equal(await page.evaluate(()=>window.__clockStarts.length),1,
+          "interrupted audio clock silently advanced progression");
+        return;
+      }
+      await page.waitForFunction(()=>window.__clockStarts.length>=8,{},{timeout:7000});
+      await page.waitForFunction(()=>!document.querySelector("#play").classList.contains("playing"));
+      const times=await page.evaluate(()=>window.__clockStarts);
+      assert.equal(times.length,8,"no skipped or duplicate note boundaries");
+      const span=(times.at(-1)-times[0])*1000;
+      const intervals=times.slice(1).map((x,i)=>(x-times[i])*1000);
+      if(beatUnit===4){
+        // Seven 200 ms intervals, with 60 ms added to *each* timer:
+        // accept three delay intervals as tolerance including clock startup.
+        assert.ok(span<1400+180,"cumulative timer drift "+span);
+        assert.ok(intervals.every(x=>x>100-20),"compressed normal-note burst "+JSON.stringify(intervals));
+      }else{
+        // 50 ms notes are shorter than the imposed timer delay. Re-anchor
+        // instead of skipping notes or racing to catch up past boundaries.
+        assert.ok(intervals.every(x=>x>50),"missed short-note boundary burst "+JSON.stringify(intervals));
+      }
+      console.log("RATIO_AUDIO_CLOCK "+JSON.stringify({beatUnit,span,intervals}));
+    }finally{await page.close()}
+  }
+  await clockCase(4);
+  await clockCase(16);
+  await clockCase(4,true);
 }finally{await browser.close()}
